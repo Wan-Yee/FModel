@@ -1,9 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
 using CUE4Parse.FileProvider;
 using CUE4Parse.UE4.Assets.Exports.Animation;
@@ -28,6 +25,9 @@ public sealed class RelationshipExportCoordinator
     private AssetRelationshipIndex? _index;
     private IFileProvider? _provider;
     private readonly Dictionary<string, IReadOnlyList<MeshAnimationRelationship>> _relationshipsByMesh = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _queuedAnimationTargets = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _failedAnimationLoads = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<AnimationExportAuditRecord> _auditRecords = [];
     private bool _warnedIncompleteGraph;
 
     private RelationshipExportCoordinator()
@@ -41,7 +41,18 @@ public sealed class RelationshipExportCoordinator
             _index = null;
             _provider = null;
             _relationshipsByMesh.Clear();
+            _queuedAnimationTargets.Clear();
+            _failedAnimationLoads.Clear();
+            _auditRecords.Clear();
             _warnedIncompleteGraph = false;
+        }
+    }
+
+    public IReadOnlyList<AnimationExportAuditRecord> GetAuditRecordsSnapshot()
+    {
+        lock (_gate)
+        {
+            return _auditRecords.ToArray();
         }
     }
 
@@ -61,6 +72,9 @@ public sealed class RelationshipExportCoordinator
                 _provider = provider;
                 _index = null;
                 _relationshipsByMesh.Clear();
+                _queuedAnimationTargets.Clear();
+                _failedAnimationLoads.Clear();
+                _auditRecords.Clear();
                 _warnedIncompleteGraph = false;
             }
 
@@ -68,7 +82,7 @@ public sealed class RelationshipExportCoordinator
             index = _index;
         }
 
-        var meshPath = NormalizeObjectPath(mesh.GetPathName());
+        var meshPath = AssetPathNormalizer.NormalizeObjectPath(mesh.GetPathName(), provider);
         if (!index.SkeletalMeshByPath.TryGetValue(meshPath, out var meshProfile))
         {
             Log.Warning("Relationship index did not contain mesh {MeshPath}; manifest will use skeleton fallback only", meshPath);
@@ -77,7 +91,6 @@ public sealed class RelationshipExportCoordinator
 
         var resolver = new MeshAnimationRelationshipResolver();
         var relationships = resolver.Resolve(meshProfile, index.Animations, index.ReferenceGraph);
-        var selected = SelectForExport(relationships, options).ToArray();
 
         lock (_gate)
         {
@@ -91,16 +104,140 @@ public sealed class RelationshipExportCoordinator
             FLogger.Append(ELog.Warning, () => FLogger.Text("Animation relationship graph has no direct/strong evidence for at least one exported mesh; Skeleton-only candidates are preserved in manifests. Use All Candidates or Legacy if needed.", Constants.WHITE, true));
         }
 
-        foreach (var relationship in selected)
+        foreach (var relationship in relationships)
         {
-            if (!index.AnimationByPath.TryGetValue(relationship.AnimationAssetPath, out var animationMetadata)) continue;
-            if (!provider.TryLoadPackageObject(animationMetadata.AssetPath, out CUE4ParseObject export) || export is not UAnimationAsset animation) continue;
+            index.AnimationByPath.TryGetValue(relationship.AnimationAssetPath, out var animationMetadata);
+            var (shouldExport, decision, reason) = RelationshipExportPolicy.Evaluate(relationship, animationMetadata, options);
+
+            if (decision == AnimationExportDecisionKind.SkippedIncompatibleSkeleton)
+            {
+                continue;
+            }
+
+            if (!shouldExport)
+            {
+                if (decision == AnimationExportDecisionKind.FilteredAnimMontage)
+                {
+                    Log.Debug("[Relationship Export] Filtered AnimMontage '{AnimationPath}'", relationship.AnimationAssetPath);
+                }
+
+                RecordAudit(meshPath, relationship, animationMetadata, decision, reason, null, null);
+                continue;
+            }
+
+            var outputFolder = GroupedExportHelper.GetRelationshipAnimationOutputFolder(
+                animationMetadata!.SkeletonPath,
+                mesh.Name,
+                options);
+            var outputFileName = GroupedExportHelper.GetRelationshipAnimationOutputFileName(
+                animationMetadata.AssetName,
+                animationMetadata.AssetPath,
+                options);
+            var cacheKey = RelationshipExportPolicy.BuildQueueCacheKey(
+                animationMetadata.AssetPath,
+                outputFolder,
+                outputFileName);
+
+            bool alreadyQueued;
+            bool previousLoadFailed;
+            lock (_gate)
+            {
+                alreadyQueued = _queuedAnimationTargets.Contains(cacheKey);
+                previousLoadFailed = !alreadyQueued && _failedAnimationLoads.Contains(animationMetadata.AssetPath);
+            }
+
+            if (alreadyQueued)
+            {
+                RecordAudit(
+                    meshPath,
+                    relationship,
+                    animationMetadata,
+                    AnimationExportDecisionKind.DeduplicatedAlreadyQueued,
+                    "already_queued_in_session",
+                    outputFolder,
+                    outputFileName);
+                continue;
+            }
+
+            if (previousLoadFailed)
+            {
+                RecordAudit(
+                    meshPath,
+                    relationship,
+                    animationMetadata,
+                    AnimationExportDecisionKind.SkippedLoadFailed,
+                    "previous_load_failed_in_session",
+                    outputFolder,
+                    outputFileName);
+                continue;
+            }
+
+            if (!provider.TryLoadPackageObject(animationMetadata.AssetPath, out CUE4ParseObject export) ||
+                export is not UAnimationAsset animation)
+            {
+                lock (_gate)
+                {
+                    _failedAnimationLoads.Add(animationMetadata.AssetPath);
+                }
+
+                RecordAudit(
+                    meshPath,
+                    relationship,
+                    animationMetadata,
+                    AnimationExportDecisionKind.SkippedLoadFailed,
+                    "try_load_package_object_failed",
+                    outputFolder,
+                    outputFileName);
+                continue;
+            }
+
+            if (options.FilterAnimMontage && animation is UAnimMontage)
+            {
+                Log.Debug("[Relationship Export] Filtered runtime AnimMontage '{AnimationPath}'", animationMetadata.AssetPath);
+                RecordAudit(
+                    meshPath,
+                    relationship,
+                    animationMetadata,
+                    AnimationExportDecisionKind.FilteredAnimMontage,
+                    "filter_anim_montage=true; runtime_type=UAnimMontage",
+                    outputFolder,
+                    outputFileName);
+                continue;
+            }
+
+            bool addedToSessionCache;
+            lock (_gate)
+            {
+                addedToSessionCache = _queuedAnimationTargets.Add(cacheKey);
+            }
+
+            if (!addedToSessionCache)
+            {
+                RecordAudit(
+                    meshPath,
+                    relationship,
+                    animationMetadata,
+                    AnimationExportDecisionKind.DeduplicatedAlreadyQueued,
+                    "already_queued_in_session",
+                    outputFolder,
+                    outputFileName);
+                continue;
+            }
 
             session.Add(new AnimationExporter(animation)
             {
-                OutputFolderOverride = GetAnimationOutputFolder(animationMetadata, options),
-                OutputFileNameOverride = GetAnimationOutputFileName(animationMetadata, options)
+                OutputFolderOverride = outputFolder,
+                OutputFileNameOverride = outputFileName
             });
+
+            RecordAudit(
+                meshPath,
+                relationship,
+                animationMetadata,
+                AnimationExportDecisionKind.Export,
+                "queued",
+                outputFolder,
+                outputFileName);
         }
     }
 
@@ -109,10 +246,12 @@ public sealed class RelationshipExportCoordinator
         if (results == null || !options.ExportRelationshipManifest && !options.ExportMeshProfiles) return;
 
         AssetRelationshipIndex? index;
+        IFileProvider? provider;
         IReadOnlyDictionary<string, IReadOnlyList<MeshAnimationRelationship>> relationshipsByMesh;
         lock (_gate)
         {
             index = _index;
+            provider = _provider;
             relationshipsByMesh = new Dictionary<string, IReadOnlyList<MeshAnimationRelationship>>(_relationshipsByMesh, StringComparer.OrdinalIgnoreCase);
         }
 
@@ -120,7 +259,7 @@ public sealed class RelationshipExportCoordinator
 
         try
         {
-            RelationshipManifestWriter.Write(exportDirectory, options, index, relationshipsByMesh, results);
+            RelationshipManifestWriter.Write(exportDirectory, options, index, relationshipsByMesh, results, provider);
             FLogger.Append(ELog.Information, () => FLogger.Text("Wrote animation relationship manifests and indexes.", Constants.WHITE, true));
         }
         catch (Exception ex)
@@ -130,70 +269,39 @@ public sealed class RelationshipExportCoordinator
         }
     }
 
+    private void RecordAudit(
+        string meshPath,
+        MeshAnimationRelationship relationship,
+        AnimationMetadata? animationMetadata,
+        AnimationExportDecisionKind decision,
+        string reason,
+        string? outputFolder,
+        string? outputFileName)
+    {
+        var record = new AnimationExportAuditRecord
+        {
+            MeshAssetPath = meshPath,
+            AnimationAssetPath = relationship.AnimationAssetPath,
+            AnimationName = animationMetadata?.AssetName ?? AssetReferenceGraph.GetAssetName(relationship.AnimationAssetPath),
+            AnimationType = animationMetadata?.AssetType ?? string.Empty,
+            SkeletonPath = animationMetadata?.SkeletonPath,
+            RelationshipLevel = relationship.RelationshipLevel,
+            CompatibilityStatus = relationship.CompatibilityStatus,
+            Decision = decision,
+            Reason = reason,
+            OutputFolder = outputFolder,
+            OutputFileName = outputFileName
+        };
+
+        lock (_gate)
+        {
+            _auditRecords.Add(record);
+        }
+    }
+
     private static bool ShouldUseRelationshipExport(ExportOptions options)
     {
         return options.ExportAnimations &&
                options.AnimationRelationshipExportMode != EAnimationRelationshipExportMode.LegacySkeletonExport;
     }
-
-    private static IEnumerable<MeshAnimationRelationship> SelectForExport(
-        IEnumerable<MeshAnimationRelationship> relationships,
-        ExportOptions options)
-    {
-        foreach (var relationship in relationships)
-        {
-            if (relationship.CompatibilityStatus != MeshAnimationCompatibilityStatus.Compatible) continue;
-
-            switch (options.AnimationRelationshipExportMode)
-            {
-                case EAnimationRelationshipExportMode.ReferencedAnimationsOnly
-                    when relationship.RelationshipLevel == MeshAnimationRelationshipLevel.DirectReference:
-                    yield return relationship;
-                    break;
-                case EAnimationRelationshipExportMode.ReferencedAndStrongCandidates
-                    when relationship.RelationshipLevel is MeshAnimationRelationshipLevel.DirectReference or MeshAnimationRelationshipLevel.StrongCandidate:
-                    yield return relationship;
-                    break;
-                case EAnimationRelationshipExportMode.AllCandidatesAndManifest
-                    when relationship.RelationshipLevel is MeshAnimationRelationshipLevel.DirectReference or MeshAnimationRelationshipLevel.StrongCandidate or MeshAnimationRelationshipLevel.WeakCandidate or MeshAnimationRelationshipLevel.SkeletonOnly:
-                    if (relationship.RelationshipLevel != MeshAnimationRelationshipLevel.WeakCandidate || options.IncludeWeakCandidates)
-                        yield return relationship;
-                    break;
-            }
-        }
-    }
-
-    private static string? GetAnimationOutputFolder(AnimationMetadata animation, ExportOptions options)
-    {
-        if (!options.UseSharedAnimationLibrary) return null;
-
-        var skeletonName = string.IsNullOrWhiteSpace(animation.SkeletonPath)
-            ? "Unknown_Skeleton"
-            : AssetReferenceGraph.GetAssetName(animation.SkeletonPath);
-        return $"AnimationLibrary/{SanitizeFolderName(skeletonName)}";
-    }
-
-    private static string? GetAnimationOutputFileName(AnimationMetadata animation, ExportOptions options)
-    {
-        if (!options.UseSharedAnimationLibrary) return null;
-
-        return $"{SanitizeFolderName(animation.AssetName)}.{ShortHash(animation.AssetPath)}";
-    }
-
-    private static string SanitizeFolderName(string name)
-    {
-        foreach (var c in Path.GetInvalidFileNameChars())
-        {
-            name = name.Replace(c, '_');
-        }
-        return name.Replace('/', '_').Replace('\\', '_');
-    }
-
-    private static string ShortHash(string value)
-    {
-        var bytes = SHA1.HashData(Encoding.UTF8.GetBytes(value));
-        return Convert.ToHexString(bytes, 0, 4).ToLowerInvariant();
-    }
-
-    private static string NormalizeObjectPath(string path) => path.Replace('\\', '/');
 }

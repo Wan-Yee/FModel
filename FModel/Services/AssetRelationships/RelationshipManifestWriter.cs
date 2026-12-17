@@ -2,9 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
+using CUE4Parse.FileProvider;
 using CUE4Parse_Conversion;
+using CUE4Parse_Conversion.Exporters;
 using CUE4Parse_Conversion.Options;
 using CUE4Parse_Conversion.Relationships;
 using Newtonsoft.Json;
@@ -18,7 +19,8 @@ public static class RelationshipManifestWriter
         ExportOptions options,
         AssetRelationshipIndex index,
         IReadOnlyDictionary<string, IReadOnlyList<MeshAnimationRelationship>> relationshipsByMesh,
-        IReadOnlyList<ExportResult> results)
+        IReadOnlyList<ExportResult> results,
+        IFileProvider? provider = null)
     {
         Directory.CreateDirectory(exportDirectory);
         var manifestsDirectory = Path.Combine(exportDirectory, "Manifests");
@@ -26,7 +28,7 @@ public static class RelationshipManifestWriter
         Directory.CreateDirectory(manifestsDirectory);
         Directory.CreateDirectory(indexDirectory);
 
-        var exportedFiles = BuildExportedFileMap(exportDirectory, results);
+        var exportedFiles = BuildExportedFileMap(exportDirectory, results, provider);
 
         if (options.ExportMeshProfiles || options.ExportRelationshipManifest)
         {
@@ -67,7 +69,9 @@ public static class RelationshipManifestWriter
             foreach (var (meshPath, relationships) in relationshipsByMesh)
             {
                 if (!index.SkeletalMeshByPath.TryGetValue(meshPath, out var mesh)) continue;
-                var manifestPath = Path.Combine(manifestsDirectory, $"{SanitizeFileName(mesh.AssetName)}.{ShortHash(mesh.AssetPath)}.animmap.json");
+                var manifestName = GroupedExportHelper.SanitizeFolderName(mesh.AssetName);
+                if (string.IsNullOrEmpty(manifestName)) manifestName = "Mesh";
+                var manifestPath = Path.Combine(manifestsDirectory, $"{manifestName}.{GroupedExportHelper.GetShortHash(mesh.AssetPath)}.animmap.json");
                 WriteJson(manifestPath, BuildMeshManifest(mesh, relationships, index, exportedFiles));
             }
         }
@@ -117,17 +121,42 @@ public static class RelationshipManifestWriter
         };
     }
 
-    private static IReadOnlyDictionary<string, string[]> BuildExportedFileMap(string exportDirectory, IReadOnlyList<ExportResult> results)
+    private static IReadOnlyDictionary<string, string[]> BuildExportedFileMap(
+        string exportDirectory,
+        IReadOnlyList<ExportResult> results,
+        IFileProvider? provider = null)
     {
-        var map = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        var grouped = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var seen = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var result in results)
         {
             if (!result.Success || result.DiskFilePaths == null) continue;
-            map[result.ObjectPath] = result.DiskFilePaths
-                .Select(path => Path.GetRelativePath(exportDirectory, path).Replace('\\', '/'))
-                .ToArray();
+
+            var normalizedKey = AssetPathNormalizer.NormalizeObjectPath(result.ObjectPath, provider);
+            if (string.IsNullOrEmpty(normalizedKey))
+            {
+                normalizedKey = result.ObjectPath.Replace('\\', '/');
+            }
+
+            if (!grouped.TryGetValue(normalizedKey, out var list))
+            {
+                list = [];
+                grouped[normalizedKey] = list;
+                seen[normalizedKey] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            var keySeen = seen[normalizedKey];
+            foreach (var path in result.DiskFilePaths)
+            {
+                var relPath = Path.GetRelativePath(exportDirectory, path).Replace('\\', '/');
+                if (keySeen.Add(relPath))
+                {
+                    list.Add(relPath);
+                }
+            }
         }
-        return map;
+
+        return grouped.ToDictionary(kvp => kvp.Key, kvp => kvp.Value.ToArray(), StringComparer.OrdinalIgnoreCase);
     }
 
     private static object ToJsonMeshProfile(SkeletalMeshProfile mesh) => new
@@ -182,20 +211,5 @@ public static class RelationshipManifestWriter
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, JsonConvert.SerializeObject(value, Formatting.Indented), Encoding.UTF8);
-    }
-
-    private static string SanitizeFileName(string name)
-    {
-        foreach (var c in Path.GetInvalidFileNameChars())
-        {
-            name = name.Replace(c, '_');
-        }
-        return name.Replace('/', '_').Replace('\\', '_');
-    }
-
-    private static string ShortHash(string value)
-    {
-        var bytes = SHA1.HashData(Encoding.UTF8.GetBytes(value));
-        return Convert.ToHexString(bytes, 0, 4).ToLowerInvariant();
     }
 }

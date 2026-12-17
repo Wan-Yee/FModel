@@ -120,7 +120,7 @@ public sealed class AssetRelationshipIndexer(IFileProvider provider)
         return needles.Any(needle => value.Contains(needle, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static SkeletalMeshProfile ExtractMeshProfile(USkinnedAsset mesh, string assetPath, bool exportMeshProfiles)
+    private SkeletalMeshProfile ExtractMeshProfile(USkinnedAsset mesh, string assetPath, bool exportMeshProfiles)
     {
         var skeletonPath = TryResolvePath(mesh.Skeleton);
         var profile = new SkeletalMeshProfile
@@ -166,7 +166,7 @@ public sealed class AssetRelationshipIndexer(IFileProvider provider)
         return "unknown";
     }
 
-    private static AnimationMetadata ExtractAnimationMetadata(UAnimationAsset animation, string assetPath)
+    private AnimationMetadata ExtractAnimationMetadata(UAnimationAsset animation, string assetPath)
     {
         var metadata = new AnimationMetadata
         {
@@ -195,7 +195,7 @@ public sealed class AssetRelationshipIndexer(IFileProvider provider)
         return metadata;
     }
 
-    private static void AddSkeletonEdge(AssetReferenceGraph graph, string sourcePath, FPackageIndex? skeleton)
+    private void AddSkeletonEdge(AssetReferenceGraph graph, string sourcePath, FPackageIndex? skeleton)
     {
         var skeletonPath = TryResolvePath(skeleton);
         if (string.IsNullOrEmpty(skeletonPath)) return;
@@ -209,7 +209,7 @@ public sealed class AssetRelationshipIndexer(IFileProvider provider)
         });
     }
 
-    private static void AddAnimationSegmentEdges(AssetReferenceGraph graph, string sourcePath, UAnimationAsset animation)
+    private void AddAnimationSegmentEdges(AssetReferenceGraph graph, string sourcePath, UAnimationAsset animation)
     {
         switch (animation)
         {
@@ -228,7 +228,7 @@ public sealed class AssetRelationshipIndexer(IFileProvider provider)
         }
     }
 
-    private static void CollectObjectReferences(AssetReferenceGraph graph, string sourcePath, UObject export)
+    private void CollectObjectReferences(AssetReferenceGraph graph, string sourcePath, UObject export)
     {
         for (var i = 0; i < export.Properties.Count; i++)
         {
@@ -242,7 +242,7 @@ public sealed class AssetRelationshipIndexer(IFileProvider provider)
         }
     }
 
-    private static void CollectProperty(AssetReferenceGraph graph, string sourcePath, FPropertyTagType? property, string propertyPath, int depth)
+    private void CollectProperty(AssetReferenceGraph graph, string sourcePath, FPropertyTagType? property, string propertyPath, int depth)
     {
         if (property == null || depth > MaxPropertyDepth) return;
 
@@ -308,7 +308,7 @@ public sealed class AssetRelationshipIndexer(IFileProvider provider)
         return isSoft ? AssetReferenceType.SoftReference : AssetReferenceType.HardReference;
     }
 
-    private static void AddPackageIndexEdge(AssetReferenceGraph graph, string sourcePath, FPackageIndex? target, AssetReferenceType type, string propertyPath)
+    private void AddPackageIndexEdge(AssetReferenceGraph graph, string sourcePath, FPackageIndex? target, AssetReferenceType type, string propertyPath)
     {
         var targetPath = TryResolvePath(target);
         if (string.IsNullOrEmpty(targetPath)) return;
@@ -323,10 +323,10 @@ public sealed class AssetRelationshipIndexer(IFileProvider provider)
         });
     }
 
-    private static void AddSoftObjectPathEdge(AssetReferenceGraph graph, string sourcePath, FSoftObjectPath target, AssetReferenceType type, string propertyPath)
+    private void AddSoftObjectPathEdge(AssetReferenceGraph graph, string sourcePath, FSoftObjectPath target, AssetReferenceType type, string propertyPath)
     {
-        var targetPath = NormalizeObjectPath(target.ToString());
-        if (string.IsNullOrEmpty(targetPath) || targetPath.Equals("None", StringComparison.OrdinalIgnoreCase)) return;
+        var targetPath = NormalizeSoftObjectPath(target.ToString());
+        if (string.IsNullOrEmpty(targetPath)) return;
         graph.AddEdge(new AssetEdge
         {
             SourceAsset = sourcePath,
@@ -338,18 +338,18 @@ public sealed class AssetRelationshipIndexer(IFileProvider provider)
         });
     }
 
-    private static string? TryResolvePath(FPackageIndex? packageIndex)
+    private string? TryResolvePath(FPackageIndex? packageIndex)
     {
         if (packageIndex == null || packageIndex.IsNull) return null;
-        return NormalizeObjectPath(packageIndex.ResolvedObject?.GetPathName());
+        var resolvedPath = NormalizeObjectPath(packageIndex.ResolvedObject?.GetPathName());
+        return string.IsNullOrEmpty(resolvedPath) ? null : resolvedPath;
     }
 
-    private static string NormalizeObjectPath(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path)) return string.Empty;
-        if (path.StartsWith("/Script/", StringComparison.OrdinalIgnoreCase)) return string.Empty;
-        return path.Replace('\\', '/');
-    }
+    private string NormalizeObjectPath(string? path) =>
+        AssetPathNormalizer.NormalizeObjectPath(path, provider);
+
+    private string NormalizeSoftObjectPath(string? path) =>
+        AssetPathNormalizer.NormalizeSoftObjectPath(path, provider);
 
     private static WeightedBoneProfile TryBuildWeightedBoneProfile(USkinnedAsset mesh)
     {
