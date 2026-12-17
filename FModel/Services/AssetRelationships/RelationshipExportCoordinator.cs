@@ -248,18 +248,20 @@ public sealed class RelationshipExportCoordinator
         AssetRelationshipIndex? index;
         IFileProvider? provider;
         IReadOnlyDictionary<string, IReadOnlyList<MeshAnimationRelationship>> relationshipsByMesh;
+        IReadOnlyList<AnimationExportAuditRecord> auditRecords;
         lock (_gate)
         {
             index = _index;
             provider = _provider;
             relationshipsByMesh = new Dictionary<string, IReadOnlyList<MeshAnimationRelationship>>(_relationshipsByMesh, StringComparer.OrdinalIgnoreCase);
+            auditRecords = _auditRecords.ToArray();
         }
 
         if (index == null || relationshipsByMesh.Count == 0) return;
 
         try
         {
-            RelationshipManifestWriter.Write(exportDirectory, options, index, relationshipsByMesh, results, provider);
+            RelationshipManifestWriter.Write(exportDirectory, options, index, relationshipsByMesh, results, provider, auditRecords);
             FLogger.Append(ELog.Information, () => FLogger.Text("Wrote animation relationship manifests and indexes.", Constants.WHITE, true));
         }
         catch (Exception ex)

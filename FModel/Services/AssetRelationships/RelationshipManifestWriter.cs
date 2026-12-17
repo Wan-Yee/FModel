@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -20,7 +21,8 @@ public static class RelationshipManifestWriter
         AssetRelationshipIndex index,
         IReadOnlyDictionary<string, IReadOnlyList<MeshAnimationRelationship>> relationshipsByMesh,
         IReadOnlyList<ExportResult> results,
-        IFileProvider? provider = null)
+        IFileProvider? provider = null,
+        IReadOnlyList<AnimationExportAuditRecord>? auditRecords = null)
     {
         Directory.CreateDirectory(exportDirectory);
         var manifestsDirectory = Path.Combine(exportDirectory, "Manifests");
@@ -28,7 +30,7 @@ public static class RelationshipManifestWriter
         Directory.CreateDirectory(manifestsDirectory);
         Directory.CreateDirectory(indexDirectory);
 
-        var exportedFiles = BuildExportedFileMap(exportDirectory, results, provider);
+        var exportedFiles = RelationshipManifestBuilder.BuildExportedFileMap(exportDirectory, results, provider);
 
         if (options.ExportMeshProfiles || options.ExportRelationshipManifest)
         {
@@ -66,97 +68,23 @@ public static class RelationshipManifestWriter
                 }).ToArray()
             });
 
+            WriteJson(
+                Path.Combine(indexDirectory, "shared_animations.json"),
+                RelationshipManifestBuilder.BuildSharedAnimationsIndex(index, relationshipsByMesh, exportedFiles));
+
+            WriteJson(
+                Path.Combine(indexDirectory, "delivery_manifest.json"),
+                RelationshipManifestBuilder.BuildDeliveryManifest(options, index, relationshipsByMesh, results, exportedFiles, auditRecords));
+
             foreach (var (meshPath, relationships) in relationshipsByMesh)
             {
                 if (!index.SkeletalMeshByPath.TryGetValue(meshPath, out var mesh)) continue;
                 var manifestName = GroupedExportHelper.SanitizeFolderName(mesh.AssetName);
                 if (string.IsNullOrEmpty(manifestName)) manifestName = "Mesh";
                 var manifestPath = Path.Combine(manifestsDirectory, $"{manifestName}.{GroupedExportHelper.GetShortHash(mesh.AssetPath)}.animmap.json");
-                WriteJson(manifestPath, BuildMeshManifest(mesh, relationships, index, exportedFiles));
+                WriteJson(manifestPath, RelationshipManifestBuilder.BuildMeshManifest(mesh, relationships, index, exportedFiles));
             }
         }
-    }
-
-    private static object BuildMeshManifest(
-        SkeletalMeshProfile mesh,
-        IReadOnlyList<MeshAnimationRelationship> relationships,
-        AssetRelationshipIndex index,
-        IReadOnlyDictionary<string, string[]> exportedFiles)
-    {
-        var records = relationships.Select(relationship =>
-        {
-            index.AnimationByPath.TryGetValue(relationship.AnimationAssetPath, out var animation);
-            exportedFiles.TryGetValue(relationship.AnimationAssetPath, out var files);
-            return new
-            {
-                animation_asset_path = relationship.AnimationAssetPath,
-                animation_name = animation?.AssetName ?? AssetReferenceGraph.GetAssetName(relationship.AnimationAssetPath),
-                skeleton_asset_path = animation?.SkeletonPath,
-                exported_psa_path = files?.FirstOrDefault(),
-                relationship_level = ToManifestLevel(relationship.RelationshipLevel),
-                evidence = relationship.Evidence.Select(e => new
-                {
-                    type = e.Type,
-                    source = e.Source,
-                    target = e.Target,
-                    detail = e.Detail,
-                    is_inference = e.IsInference
-                }).ToArray(),
-                compatibility_status = relationship.CompatibilityStatus.ToString()
-            };
-        }).ToArray();
-
-        return new
-        {
-            schema_version = "1.0",
-            mesh_asset_path = mesh.AssetPath,
-            mesh_name = mesh.AssetName,
-            skeleton_asset_path = mesh.SkeletonPath,
-            direct_references = records.Where(x => x.relationship_level == "DIRECT_REFERENCE").ToArray(),
-            strong_candidates = records.Where(x => x.relationship_level == "STRONG_CANDIDATE").ToArray(),
-            weak_candidates = records.Where(x => x.relationship_level == "WEAK_CANDIDATE").ToArray(),
-            skeleton_only = records.Where(x => x.relationship_level == "SKELETON_ONLY").ToArray(),
-            unresolved = records.Where(x => x.relationship_level == "UNRESOLVED").ToArray(),
-            index_version = "1.0"
-        };
-    }
-
-    private static IReadOnlyDictionary<string, string[]> BuildExportedFileMap(
-        string exportDirectory,
-        IReadOnlyList<ExportResult> results,
-        IFileProvider? provider = null)
-    {
-        var grouped = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-        var seen = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var result in results)
-        {
-            if (!result.Success || result.DiskFilePaths == null) continue;
-
-            var normalizedKey = AssetPathNormalizer.NormalizeObjectPath(result.ObjectPath, provider);
-            if (string.IsNullOrEmpty(normalizedKey))
-            {
-                normalizedKey = result.ObjectPath.Replace('\\', '/');
-            }
-
-            if (!grouped.TryGetValue(normalizedKey, out var list))
-            {
-                list = [];
-                grouped[normalizedKey] = list;
-                seen[normalizedKey] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            }
-
-            var keySeen = seen[normalizedKey];
-            foreach (var path in result.DiskFilePaths)
-            {
-                var relPath = Path.GetRelativePath(exportDirectory, path).Replace('\\', '/');
-                if (keySeen.Add(relPath))
-                {
-                    list.Add(relPath);
-                }
-            }
-        }
-
-        return grouped.ToDictionary(kvp => kvp.Key, kvp => kvp.Value.ToArray(), StringComparer.OrdinalIgnoreCase);
     }
 
     private static object ToJsonMeshProfile(SkeletalMeshProfile mesh) => new
@@ -165,6 +93,9 @@ public static class RelationshipManifestWriter
         asset_name = mesh.AssetName,
         asset_type = mesh.AssetType,
         skeleton_path = mesh.SkeletonPath,
+        skeleton_group = string.IsNullOrWhiteSpace(mesh.SkeletonPath)
+            ? null
+            : GroupedExportHelper.GetSkeletonFolderNameFromPath(mesh.SkeletonPath),
         mesh_role = mesh.MeshRole,
         mesh_role_inferred = mesh.MeshRoleInferred,
         bone_count = mesh.BoneCount,
@@ -188,6 +119,9 @@ public static class RelationshipManifestWriter
         asset_name = animation.AssetName,
         asset_type = animation.AssetType,
         skeleton_path = animation.SkeletonPath,
+        skeleton_group = string.IsNullOrWhiteSpace(animation.SkeletonPath)
+            ? null
+            : GroupedExportHelper.GetSkeletonFolderNameFromPath(animation.SkeletonPath),
         duration = animation.Duration,
         frame_count = animation.FrameCount,
         retarget_source = animation.RetargetSource,
@@ -196,15 +130,6 @@ public static class RelationshipManifestWriter
         referenced_by = animation.ReferencedBy,
         track_bone_names = animation.TrackBoneNames,
         extraction_status = animation.ExtractionStatus
-    };
-
-    private static string ToManifestLevel(MeshAnimationRelationshipLevel level) => level switch
-    {
-        MeshAnimationRelationshipLevel.DirectReference => "DIRECT_REFERENCE",
-        MeshAnimationRelationshipLevel.StrongCandidate => "STRONG_CANDIDATE",
-        MeshAnimationRelationshipLevel.WeakCandidate => "WEAK_CANDIDATE",
-        MeshAnimationRelationshipLevel.SkeletonOnly => "SKELETON_ONLY",
-        _ => "UNRESOLVED"
     };
 
     private static void WriteJson(string path, object value)
