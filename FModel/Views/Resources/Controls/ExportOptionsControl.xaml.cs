@@ -29,4 +29,10 @@ public partial class ExportOptionsControl
         if (e.OriginalSource is Hyperlink hyperlink)
             Process.Start(new ProcessStartInfo(hyperlink.NavigateUri.AbsoluteUri) { UseShellExecute = true });
     }
+
+    private void OnApplyAutoBatchPreset(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ExportOptionsViewModel viewModel })
+            viewModel.ApplyAutoBatchPreset();
+    }
 }

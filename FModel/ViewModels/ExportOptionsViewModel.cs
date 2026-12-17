@@ -26,6 +26,7 @@ public class ExportOptionsViewModel : ViewModel
         {
             if (!SetProperty(ref field, value)) return;
             RaisePropertyChanged(nameof(HasFeedback));
+            RaisePropertyChanged(nameof(ShowInlineFeedback));
             _feedbackTimer?.Stop();
             if (string.IsNullOrWhiteSpace(value)) return;
 
@@ -40,6 +41,7 @@ public class ExportOptionsViewModel : ViewModel
         }
     }
     public bool HasFeedback => FeedbackMessage != null;
+    public bool ShowInlineFeedback => ShowExportImmediatelyOption && HasFeedback;
 
     public string OutputDirectory
     {
@@ -292,6 +294,28 @@ public class ExportOptionsViewModel : ViewModel
 
         OverrideOptions = false;
         FeedbackMessage = "Saved as default";
+    }
+
+    public void ApplyAutoBatchPreset()
+    {
+        SelectedMeshFormat = EMeshFormat.ActorX;
+        SelectedMeshQuality = EMeshQuality.Highest;
+        SelectedSocketFormat = ESocketFormat.Bone;
+        SelectedTextureFormat = ETextureFormat.Png;
+        ExportAllTextureMips = false;
+        ExportMaterials = true;
+        ExportMorphTargets = true;
+        SelectedExportFolderMode = EExportFolderMode.BySkeleton;
+        SaveEmbeddedAnimations = true;
+        SelectedAnimationExportMode = EAnimationExportMode.ThroughMesh;
+        FilterAnimMontage = false;
+        SelectedAnimationRelationshipExportMode = EAnimationRelationshipExportMode.AllCandidatesAndManifest;
+        ExportMeshProfiles = true;
+        ExportRelationshipManifest = true;
+        UseSharedAnimationLibrary = true;
+        IncludeWeakCandidates = true;
+
+        FeedbackMessage = "Applied AutoBatch preset";
     }
 
     public ExportOptions BuildOptions() => new(

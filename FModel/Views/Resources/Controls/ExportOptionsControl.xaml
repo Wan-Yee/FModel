@@ -13,6 +13,41 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Margin="0 0 0 10" Padding="8 6" CornerRadius="2"
+                Background="{DynamicResource {x:Static adonisUi:Brushes.Layer1BackgroundBrush}}"
+                BorderBrush="{DynamicResource {x:Static adonisUi:Brushes.Layer1BorderBrush}}"
+                BorderThickness="1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Apply AutoBatch Preset"
+                            Padding="10 4"
+                            Click="OnApplyAutoBatchPreset"
+                            ToolTip="Applies AutoBatch pipeline preset: ActorX (.psk/.pskx/.psa), Highest Quality (First LOD), PNG textures, BySkeleton grouping, full skeleton animation coverage, shared Have_Skeleton/&lt;Rig&gt;/Animations library, and relationship/delivery manifests." />
+                    <TextBlock VerticalAlignment="Center" Margin="10 0 0 0" FontSize="11"
+                               Foreground="{DynamicResource {x:Static adonisUi:Brushes.AccentBrush}}"
+                               FontWeight="SemiBold"
+                               Text="{Binding FeedbackMessage}"
+                               Visibility="{Binding ShowInlineFeedback, Converter={StaticResource BoolToVisibilityConverter}}" />
+                </StackPanel>
+
+                <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="11" Margin="8 0 0 0"
+                           Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}"
+                           Text="BySkeleton · ActorX · First LOD · Full Manifests" />
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -376,6 +411,7 @@
                   Content="{Binding IsChecked, RelativeSource={RelativeSource Self}, Converter={x:Static converters:BoolToToggleConverter.Instance}}"
                   Style="{DynamicResource {x:Static adonisUi:Styles.ToggleSwitch}}"
                   IsEnabled="{Binding SaveEmbeddedAnimations}" />
+        </Grid>
     </Grid>
 </UserControl>
 
