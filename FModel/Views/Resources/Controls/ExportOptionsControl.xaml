@@ -32,16 +32,83 @@
                             Padding="10 4"
                             Click="OnApplyAutoBatchPreset"
                             ToolTip="Applies AutoBatch pipeline preset: ActorX (.psk/.pskx/.psa), Highest Quality (First LOD), PNG textures, BySkeleton grouping, full skeleton animation coverage, shared Have_Skeleton/&lt;Rig&gt;/Animations library, and relationship/delivery manifests." />
-                    <TextBlock VerticalAlignment="Center" Margin="10 0 0 0" FontSize="11"
-                               Foreground="{DynamicResource {x:Static adonisUi:Brushes.AccentBrush}}"
-                               FontWeight="SemiBold"
-                               Text="{Binding FeedbackMessage}"
-                               Visibility="{Binding ShowInlineFeedback, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    <Button Content="Revert"
+                            Padding="8 4"
+                            Margin="6 0 0 0"
+                            IsEnabled="{Binding HasUnsavedChanges}"
+                            Click="OnRevertExportOptions"
+                            ToolTip="Undo unsaved changes and restore your currently saved export settings." />
+                    <Button Content="FModel Defaults"
+                            Padding="8 4"
+                            Margin="6 0 0 0"
+                            Click="OnResetFactoryDefaults"
+                            ToolTip="Restore original FModel factory default export options (click OK or Save to persist)." />
                 </StackPanel>
 
-                <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="11" Margin="8 0 0 0"
-                           Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}"
-                           Text="BySkeleton · ActorX · First LOD · Full Manifests" />
+                <Border Grid.Column="2" VerticalAlignment="Center" Margin="10 0 0 0" Padding="8 3" CornerRadius="10"
+                        BorderThickness="1">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background" Value="#1A9E9E9E" />
+                            <Setter Property="BorderBrush" Value="#669E9E9E" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsAutoBatchPresetActive}" Value="True">
+                                    <Setter Property="Background" Value="#224CAF50" />
+                                    <Setter Property="BorderBrush" Value="#884CAF50" />
+                                </DataTrigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsAutoBatchPresetActive}" Value="False" />
+                                        <Condition Binding="{Binding IsFactoryDefaultsActive}" Value="False" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Background" Value="#22FFA726" />
+                                    <Setter Property="BorderBrush" Value="#88FFA726" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Margin="0 0 6 0" VerticalAlignment="Center">
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Setter Property="Fill" Value="#9E9E9E" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsAutoBatchPresetActive}" Value="True">
+                                            <Setter Property="Fill" Value="#4CAF50" />
+                                        </DataTrigger>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsAutoBatchPresetActive}" Value="False" />
+                                                <Condition Binding="{Binding IsFactoryDefaultsActive}" Value="False" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Fill" Value="#FFA726" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                        <TextBlock VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold"
+                                   Text="{Binding PresetStatusLabel}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource {x:Static adonisUi:Brushes.ForegroundBrush}}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsAutoBatchPresetActive}" Value="True">
+                                            <Setter Property="Foreground" Value="#66BB6A" />
+                                        </DataTrigger>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsAutoBatchPresetActive}" Value="False" />
+                                                <Condition Binding="{Binding IsFactoryDefaultsActive}" Value="False" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Foreground" Value="#FFB74D" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
             </Grid>
         </Border>
 

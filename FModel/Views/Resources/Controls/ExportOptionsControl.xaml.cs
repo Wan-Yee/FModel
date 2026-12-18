@@ -35,4 +35,16 @@ public partial class ExportOptionsControl
         if (sender is Button { DataContext: ExportOptionsViewModel viewModel })
             viewModel.ApplyAutoBatchPreset();
     }
+
+    private void OnRevertExportOptions(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ExportOptionsViewModel viewModel })
+            viewModel.ResetToUserDefaults(silent: false, resetOverride: false);
+    }
+
+    private void OnResetFactoryDefaults(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ExportOptionsViewModel viewModel })
+            viewModel.ResetToFactoryDefaults();
+    }
 }
