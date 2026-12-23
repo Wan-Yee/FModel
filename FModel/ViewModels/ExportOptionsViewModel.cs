@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Windows.Threading;
 using CUE4Parse.UE4.Assets.Exports.Material;
 using CUE4Parse.UE4.Assets.Exports.Texture;
@@ -27,7 +26,6 @@ public class ExportOptionsViewModel : ViewModel
         {
             if (!SetProperty(ref field, value)) return;
             RaisePropertyChanged(nameof(HasFeedback));
-            RaisePropertyChanged(nameof(ShowInlineFeedback));
             _feedbackTimer?.Stop();
             if (string.IsNullOrWhiteSpace(value)) return;
 
@@ -42,93 +40,6 @@ public class ExportOptionsViewModel : ViewModel
         }
     }
     public bool HasFeedback => FeedbackMessage != null;
-    public bool ShowInlineFeedback => ShowExportImmediatelyOption && HasFeedback;
-
-    public bool IsAutoBatchPresetActive =>
-        SelectedMeshFormat == EMeshFormat.ActorX &&
-        SelectedMeshQuality == EMeshQuality.Highest &&
-        SelectedSocketFormat == ESocketFormat.Bone &&
-        SelectedTextureFormat == ETextureFormat.Png &&
-        !ExportAllTextureMips &&
-        ExportMaterials &&
-        ExportMorphTargets &&
-        SelectedExportFolderMode == EExportFolderMode.BySkeleton &&
-        SaveEmbeddedAnimations &&
-        SelectedAnimationExportMode == EAnimationExportMode.ThroughMesh &&
-        !FilterAnimMontage &&
-        SelectedAnimationRelationshipExportMode == EAnimationRelationshipExportMode.AllCandidatesAndManifest &&
-        ExportMeshProfiles &&
-        ExportRelationshipManifest &&
-        UseSharedAnimationLibrary &&
-        IncludeWeakCandidates;
-
-    public bool IsFactoryDefaultsActive =>
-        SelectedMeshFormat == EMeshFormat.UEFormat &&
-        SelectedMeshQuality == EMeshQuality.Highest &&
-        SelectedSocketFormat == ESocketFormat.Bone &&
-        SelectedTextureFormat == ETextureFormat.Png &&
-        !ExportAllTextureMips &&
-        ExportMaterials &&
-        ExportMorphTargets &&
-        SelectedExportFolderMode == EExportFolderMode.None &&
-        !SaveEmbeddedAnimations &&
-        SelectedAnimationExportMode == EAnimationExportMode.ThroughMesh &&
-        !FilterAnimMontage &&
-        SelectedAnimationRelationshipExportMode == EAnimationRelationshipExportMode.ReferencedAndStrongCandidates &&
-        !ExportMeshProfiles &&
-        ExportRelationshipManifest &&
-        UseSharedAnimationLibrary &&
-        !IncludeWeakCandidates;
-
-    public bool HasUnsavedChanges
-    {
-        get
-        {
-            var settings = UserSettings.Default;
-            if (settings == null) return false;
-
-            return !string.Equals(OutputDirectory, settings.ModelDirectory, StringComparison.OrdinalIgnoreCase) ||
-                   SelectedMeshFormat != settings.MeshExportFormat ||
-                   SelectedNaniteMeshFormat != settings.NaniteMeshExportFormat ||
-                   SelectedMeshQuality != settings.MeshQuality ||
-                   SelectedSocketFormat != settings.SocketExportFormat ||
-                   SelectedCompressionFormat != settings.CompressionFormat ||
-                   SelectedMaterialDepth != settings.MaterialExportFormat ||
-                   ExportMaterials != settings.SaveEmbeddedMaterials ||
-                   (settings.CurrentDir != null && SelectedTexturePlatform != settings.CurrentDir.TexturePlatform) ||
-                   SelectedTextureFormat != settings.TextureExportFormat ||
-                   ExportHdrTexturesAsHdr != settings.SaveHdrTexturesAsHdr ||
-                   ExportMorphTargets != settings.SaveMorphTargets ||
-                   TextureQuality != settings.TextureQuality ||
-                   ExportAllTextureMips != settings.ExportAllTextureMips ||
-                   ExportImmediately != settings.ExportImmediately ||
-                   SelectedExportFolderMode != settings.ExportFolderMode ||
-                   SaveEmbeddedAnimations != settings.SaveEmbeddedAnimations ||
-                   SelectedAnimationExportMode != settings.AnimationExportMode ||
-                   FilterAnimMontage != settings.FilterAnimMontage ||
-                   SelectedAnimationRelationshipExportMode != settings.AnimationRelationshipExportMode ||
-                   ExportMeshProfiles != settings.ExportMeshProfiles ||
-                   ExportRelationshipManifest != settings.ExportRelationshipManifest ||
-                   UseSharedAnimationLibrary != settings.UseSharedAnimationLibrary ||
-                   IncludeWeakCandidates != settings.IncludeWeakCandidates;
-        }
-    }
-
-    public string PresetStatusLabel
-    {
-        get
-        {
-            var baseStatus = IsAutoBatchPresetActive
-                ? "AutoBatch Preset Active"
-                : IsFactoryDefaultsActive
-                    ? "FModel Defaults"
-                    : "Custom";
-
-            return ShowExportImmediatelyOption && HasUnsavedChanges
-                ? $"{baseStatus} (Unsaved)"
-                : baseStatus;
-        }
-    }
 
     public string OutputDirectory
     {
@@ -317,36 +228,10 @@ public class ExportOptionsViewModel : ViewModel
     public ExportOptionsViewModel(bool showExportImmediatelyOption = false)
     {
         ShowExportImmediatelyOption = showExportImmediatelyOption;
-        PropertyChanged += OnOptionPropertyChanged;
-        ResetToUserDefaults(silent: true);
+        ResetToUserDefaults();
     }
 
-    private void OnOptionPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName is nameof(IsAutoBatchPresetActive)
-            or nameof(IsFactoryDefaultsActive)
-            or nameof(HasUnsavedChanges)
-            or nameof(PresetStatusLabel)
-            or nameof(FeedbackMessage)
-            or nameof(HasFeedback)
-            or nameof(ShowInlineFeedback)
-            or nameof(OverrideOptions))
-        {
-            return;
-        }
-
-        RefreshPresetStatus();
-    }
-
-    private void RefreshPresetStatus()
-    {
-        RaisePropertyChanged(nameof(IsAutoBatchPresetActive));
-        RaisePropertyChanged(nameof(IsFactoryDefaultsActive));
-        RaisePropertyChanged(nameof(HasUnsavedChanges));
-        RaisePropertyChanged(nameof(PresetStatusLabel));
-    }
-
-    public void ResetToUserDefaults(bool silent = false, bool resetOverride = true)
+    public void ResetToUserDefaults()
     {
         OutputDirectory = UserSettings.Default.ModelDirectory;
         SelectedMeshFormat = UserSettings.Default.MeshExportFormat;
@@ -373,12 +258,8 @@ public class ExportOptionsViewModel : ViewModel
         UseSharedAnimationLibrary = UserSettings.Default.UseSharedAnimationLibrary;
         IncludeWeakCandidates = UserSettings.Default.IncludeWeakCandidates;
 
-        if (resetOverride)
-            OverrideOptions = false;
-
-        RefreshPresetStatus();
-        if (!silent)
-            FeedbackMessage = "Reverted to saved settings";
+        OverrideOptions = false;
+        FeedbackMessage = "Reset to defaults";
     }
 
     public void SaveAsUserDefaults()
@@ -410,54 +291,7 @@ public class ExportOptionsViewModel : ViewModel
         UserSettings.Save();
 
         OverrideOptions = false;
-        RefreshPresetStatus();
         FeedbackMessage = "Saved as default";
-    }
-
-    public void ApplyAutoBatchPreset()
-    {
-        SelectedMeshFormat = EMeshFormat.ActorX;
-        SelectedMeshQuality = EMeshQuality.Highest;
-        SelectedSocketFormat = ESocketFormat.Bone;
-        SelectedTextureFormat = ETextureFormat.Png;
-        ExportAllTextureMips = false;
-        ExportMaterials = true;
-        ExportMorphTargets = true;
-        SelectedExportFolderMode = EExportFolderMode.BySkeleton;
-        SaveEmbeddedAnimations = true;
-        SelectedAnimationExportMode = EAnimationExportMode.ThroughMesh;
-        FilterAnimMontage = false;
-        SelectedAnimationRelationshipExportMode = EAnimationRelationshipExportMode.AllCandidatesAndManifest;
-        ExportMeshProfiles = true;
-        ExportRelationshipManifest = true;
-        UseSharedAnimationLibrary = true;
-        IncludeWeakCandidates = true;
-
-        RefreshPresetStatus();
-        FeedbackMessage = "Applied AutoBatch preset";
-    }
-
-    public void ResetToFactoryDefaults()
-    {
-        SelectedMeshFormat = EMeshFormat.UEFormat;
-        SelectedMeshQuality = EMeshQuality.Highest;
-        SelectedSocketFormat = ESocketFormat.Bone;
-        SelectedTextureFormat = ETextureFormat.Png;
-        ExportAllTextureMips = false;
-        ExportMaterials = true;
-        ExportMorphTargets = true;
-        SelectedExportFolderMode = EExportFolderMode.None;
-        SaveEmbeddedAnimations = false;
-        SelectedAnimationExportMode = EAnimationExportMode.ThroughMesh;
-        FilterAnimMontage = false;
-        SelectedAnimationRelationshipExportMode = EAnimationRelationshipExportMode.ReferencedAndStrongCandidates;
-        ExportMeshProfiles = false;
-        ExportRelationshipManifest = true;
-        UseSharedAnimationLibrary = true;
-        IncludeWeakCandidates = false;
-
-        RefreshPresetStatus();
-        FeedbackMessage = "Restored FModel defaults";
     }
 
     public ExportOptions BuildOptions() => new(

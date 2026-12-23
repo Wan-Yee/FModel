@@ -65,16 +65,9 @@ public static class RelationshipManifestWriter
                 {
                     asset_path = kvp.Key,
                     files = kvp.Value
-                }).ToArray()
+                }).ToArray(),
+                skipped_animations = RelationshipManifestBuilder.BuildSkippedAnimationRecords(auditRecords)
             });
-
-            WriteJson(
-                Path.Combine(indexDirectory, "shared_animations.json"),
-                RelationshipManifestBuilder.BuildSharedAnimationsIndex(index, relationshipsByMesh, exportedFiles));
-
-            WriteJson(
-                Path.Combine(indexDirectory, "delivery_manifest.json"),
-                RelationshipManifestBuilder.BuildDeliveryManifest(options, index, relationshipsByMesh, results, exportedFiles, auditRecords));
 
             foreach (var (meshPath, relationships) in relationshipsByMesh)
             {
