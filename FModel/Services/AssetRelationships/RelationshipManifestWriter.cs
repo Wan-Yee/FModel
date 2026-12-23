@@ -122,6 +122,17 @@ public static class RelationshipManifestWriter
         references = animation.References,
         referenced_by = animation.ReferencedBy,
         track_bone_names = animation.TrackBoneNames,
+        is_additive = animation.IsAdditive,
+        additive_anim_type = animation.AdditiveAnimType,
+        ref_pose_type = animation.RefPoseType,
+        ref_pose_seq = animation.RefPoseSeq,
+        ref_frame_index = animation.RefFrameIndex,
+        is_valid_additive = animation.IsValidAdditive,
+        is_broken_additive = animation.IsBrokenAdditive,
+        game_strip_additive_ref_pose = animation.GameStripAdditiveRefPose,
+        contains_additive_segment = animation.ContainsAdditiveSegment,
+        contains_broken_additive_segment = animation.ContainsBrokenAdditiveSegment,
+        is_aim_offset_sample = animation.IsAimOffsetSample,
         extraction_status = animation.ExtractionStatus
     };
 

@@ -104,6 +104,7 @@ public sealed class AssetRelationshipIndexer(IFileProvider provider)
             index.Animations.Add(animation);
         }
 
+        AdditiveAnimationAnalyzer.EnrichFromGraph(index);
         return index;
     }
 
@@ -111,8 +112,8 @@ public sealed class AssetRelationshipIndexer(IFileProvider provider)
     {
         var className = resolved.Class?.Name.Text ?? string.Empty;
         var exportName = resolved.Name.Text ?? string.Empty;
-        return ContainsAny(className, "SkeletalMesh", "Skinned", "Anim", "Blueprint", "GeneratedClass", "Character", "Actor", "Component", "DataAsset") ||
-               ContainsAny(exportName, "AnimBP", "ABP_", "BP_", "CH_", "SK_", "AN_", "AM_");
+        return ContainsAny(className, "SkeletalMesh", "Skinned", "Anim", "AimOffset", "BlendSpace", "Blueprint", "GeneratedClass", "Character", "Actor", "Component", "DataAsset") ||
+               ContainsAny(exportName, "AnimBP", "ABP_", "BP_", "CH_", "SK_", "AN_", "AM_", "AO_", "BS_");
     }
 
     private static bool ContainsAny(string value, params string[] needles)
@@ -168,12 +169,14 @@ public sealed class AssetRelationshipIndexer(IFileProvider provider)
 
     private AnimationMetadata ExtractAnimationMetadata(UAnimationAsset animation, string assetPath)
     {
+        var gameStripAdditiveRefPose = provider.Versions.Options.TryGetValue("StripAdditiveRefPose", out var stripped) && stripped;
         var metadata = new AnimationMetadata
         {
             AssetPath = assetPath,
             AssetName = animation.Name,
             AssetType = animation.ExportType,
             SkeletonPath = TryResolvePath(animation.Skeleton),
+            GameStripAdditiveRefPose = gameStripAdditiveRefPose,
             ExtractionStatus = "complete"
         };
 
@@ -186,6 +189,18 @@ public sealed class AssetRelationshipIndexer(IFileProvider provider)
         {
             metadata.FrameCount = sequence.NumFrames > 0 ? sequence.NumFrames : null;
             metadata.RetargetSource = sequence.RetargetSource.IsNone ? null : sequence.RetargetSource.Text;
+
+            var isAdditive = sequence.AdditiveAnimType != EAdditiveAnimationType.AAT_None;
+            metadata.IsAdditive = isAdditive;
+            metadata.AdditiveAnimType = sequence.AdditiveAnimType.ToString();
+            metadata.RefPoseType = sequence.RefPoseType.ToString();
+            var normalizedRefPoseSeq = sequence.RefPoseSeq != null
+                ? NormalizeObjectPath(sequence.RefPoseSeq.GetPathName())
+                : null;
+            metadata.RefPoseSeq = string.IsNullOrEmpty(normalizedRefPoseSeq) ? null : normalizedRefPoseSeq;
+            metadata.RefFrameIndex = isAdditive ? sequence.RefFrameIndex : null;
+            metadata.IsValidAdditive = isAdditive ? sequence.IsValidAdditive() : null;
+
             if (sequence.CompressedTrackToSkeletonMapTable is { Length: > 0 })
             {
                 metadata.TrackBoneNames.AddRange(sequence.CompressedTrackToSkeletonMapTable.Select(x => x.BoneTreeIndex.ToString()));

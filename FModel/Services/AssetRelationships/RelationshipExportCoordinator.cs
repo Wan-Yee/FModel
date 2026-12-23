@@ -120,6 +120,10 @@ public sealed class RelationshipExportCoordinator
                 {
                     Log.Debug("[Relationship Export] Filtered AnimMontage '{AnimationPath}'", relationship.AnimationAssetPath);
                 }
+                else if (decision == AnimationExportDecisionKind.SkippedBrokenAdditive)
+                {
+                    Log.Debug("[Relationship Export] Skipped broken additive animation '{AnimationPath}': {Reason}", relationship.AnimationAssetPath, reason);
+                }
 
                 RecordAudit(meshPath, relationship, animationMetadata, decision, reason, null, null);
                 continue;
@@ -200,6 +204,22 @@ public sealed class RelationshipExportCoordinator
                     animationMetadata,
                     AnimationExportDecisionKind.FilteredAnimMontage,
                     "filter_anim_montage=true; runtime_type=UAnimMontage",
+                    outputFolder,
+                    outputFileName);
+                continue;
+            }
+
+            if (animation is UAnimSequence runtimeSequence &&
+                runtimeSequence.AdditiveAnimType != EAdditiveAnimationType.AAT_None &&
+                !runtimeSequence.IsValidAdditive())
+            {
+                Log.Debug("[Relationship Export] Skipped runtime broken additive '{AnimationPath}'", animationMetadata.AssetPath);
+                RecordAudit(
+                    meshPath,
+                    relationship,
+                    animationMetadata,
+                    AnimationExportDecisionKind.SkippedBrokenAdditive,
+                    $"broken_additive=true; runtime_additive_type={runtimeSequence.AdditiveAnimType}; ref_pose_type={runtimeSequence.RefPoseType}",
                     outputFolder,
                     outputFileName);
                 continue;
